@@ -244,13 +244,15 @@ class HandprintTests(unittest.TestCase):
         (self.root / "prior.ndjson").write_text(
             '{"role":"user","ref":"old:2","summary":"Set limit"}\n', encoding="utf-8")
         (self.root / "report.md").write_text("old report\n", encoding="utf-8")
+        (self.root / "export.jsonl").write_text("raw session\n", encoding="utf-8")
         result = run("inspect_scope.py", "project", "--evidence", "prior.ndjson",
-                     "--md", "report.md", cwd=self.root)
+                     "--md", "report.md", "--transcript", "export.jsonl", cwd=self.root)
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual(data["evidence"][0]["ref"], "old:2")
         self.assertEqual(data["snapshot"]["skipped"], {"prior.ndjson": "excluded",
-                                                      "report.md": "excluded"})
+                                                      "report.md": "excluded",
+                                                      "export.jsonl": "excluded"})
 
 
 if __name__ == "__main__":

@@ -148,7 +148,7 @@ def inspect(args):
         if output.is_relative_to(root):
             excluded.add(output.relative_to(root).as_posix())
     evidence_paths = [filename for filename in args.evidence if filename is not None]
-    for filename in evidence_paths:
+    for filename in evidence_paths + args.transcript:
         path = Path(os.path.abspath(cwd / filename))
         if path.is_relative_to(root):
             excluded.add(path.relative_to(root).as_posix())
@@ -187,6 +187,7 @@ def main():
     parser.add_argument("paths", nargs="*")
     parser.add_argument("--base", nargs="?", const="HEAD")
     parser.add_argument("--evidence", nargs="?", action="append", default=[])
+    parser.add_argument("--transcript", action="append", default=[])
     parser.add_argument("--md", nargs="?", const="handprint.md")
     try:
         result = inspect(parser.parse_intermixed_args())
