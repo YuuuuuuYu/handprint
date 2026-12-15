@@ -2,11 +2,13 @@
 
 [한국어](README.ko.md)
 
-Handprint is an agent skill that estimates the user's and AI's share of the decisions reflected in a file or project. It also tracks how much of the user's request was implemented, which AI proposals the user accepted, which made it into the result, and how much of the attribution is supported by evidence.
+Handprint estimates how much of a file's or project's final behavior, design, and constraints reflect the user's intent and how much comes from the AI's independent judgment. The score counts meaningful decisions that are present in the result. Lines of code, time spent, prompt length, and commit counts carry no weight.
+
+A user who specifies a payment limit owns that decision even if the AI writes all the implementation. An AI that independently chooses an observable retry policy contributes a separate decision when that policy is implemented.
 
 ## Install
 
-Copy [skills/handprint](skills/handprint) into the target project's skill directory. Handprint needs Python 3.11 or newer. Git is used when available and is required for `--base`.
+Copy [skills/handprint](skills/handprint) into the target project's skill directory. Codex CLI, Claude Code, and Gemini CLI use the same [Agent Skills](https://agentskills.io/specification) package. The installation path and invocation syntax depend on the host.
 
 | Agent | Project skill directory | Invoke |
 | --- | --- | --- |
@@ -21,6 +23,13 @@ With GitHub CLI 2.90.0 or later, you can install directly from the target projec
 gh skill install YuuuuuuYu/handprint handprint --agent codex --scope project
 ```
 
+## Runtime requirements
+
+- **Python 3.11+** with the standard library. The agent needs permission to read the target workspace and launch Python. Use `python3`, `python`, or `py -3` according to the environment.
+- **Git** is optional for scanning ordinary directories. A Git repository and executable are required for `--base`.
+- **Markdown export** needs a writable output directory on a filesystem that supports hard links. Handprint uses these to publish the completed report while preserving an existing file.
+- The scripts require no Python packages, Node.js, database, or API key.
+
 ## Use
 
 The examples use Codex syntax. In Claude Code, replace `$handprint` with `/handprint`.
@@ -33,7 +42,13 @@ $handprint project --mode detail --format detailed --md --position bottom
 $handprint project --base v1.0.0 --evidence notes/decisions.ndjson --md review.md
 ```
 
-The default prints only the user and AI shares for the current project. Quote file names that contain spaces. When `file` or `files` is used without paths, Handprint uses an unambiguous selection from the host when available and asks for paths otherwise.
+The default prints only the user and AI shares for the current project. Chat results and Markdown reports are in English.
+
+```text
+User 62.5% · AI 37.5%
+```
+
+Quote file names that contain spaces. When `file` or `files` is used without paths, Handprint uses an unambiguous selection from the host when available and asks for paths otherwise.
 
 | Argument | What it does | Default |
 | --- | --- | --- |

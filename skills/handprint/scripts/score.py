@@ -130,7 +130,7 @@ def ratio(numerator, denominator):
 
 def percentage(tenths):
     if tenths is None:
-        return "해당 없음"
+        return "N/A"
     return f"{tenths // 10}.{tenths % 10}%"
 
 
@@ -173,7 +173,8 @@ def tally(snapshot, limits, groups):
                        for reason in snapshot.get("skipped", {}).values()) or
                    any(value["state"] in {"binary", "symlink", "unsupported"}
                        for value in snapshot["files"].values()))
-    status = "산정 보류" if user_pct is None else "근거 제한" if partial else "산정 완료"
+    status = ("Insufficient evidence" if user_pct is None else
+              "Limited evidence" if partial else "Calculated")
     requirements = [item for item in groups["requirements"] if item.get("active", True)]
     proposals = groups["proposals"]
     req_pct, req_unknown = metric(requirements)
@@ -185,16 +186,16 @@ def tally(snapshot, limits, groups):
 
     lines = [status]
     if user_pct is not None:
-        lines[0] += f" · 사용자 {percentage(user_pct)} · AI {percentage(1000 - user_pct)}"
-    lines[0] += f" · 근거 확보율 {percentage(coverage)}"
+        lines[0] += f" · User {percentage(user_pct)} · AI {percentage(1000 - user_pct)}"
+    lines[0] += f" · Evidence coverage {percentage(coverage)}"
     lines.extend([
-        f"요구 반영률 {percentage(req_pct)} · 반영 미확인 {req_unknown}건",
-        f"AI 제안 반영률 {percentage(ai_pct)} · 반영 미확인 {ai_unknown}건",
-        f"AI 제안 수용률 {percentage(ratio(accepted, answered))}"
-        f" ({accepted}/{answered}건) · 반응 미확인 {response_unknown}건",
-        f"의견 차이 {sum(item.get('disagreement', False) or item.get('response') == 'rejected' for item in proposals)}건",
-        f"사용자 {float(user):g}점 · AI {float(ai):g}점 · 귀속 미확인 {float(unresolved):g}점"
-        f" · 결정 반영 미확인 {unknown_reflection}건",
+        f"Requirements implemented {percentage(req_pct)} · Implementation unknown {req_unknown}",
+        f"AI proposals implemented {percentage(ai_pct)} · Implementation unknown {ai_unknown}",
+        f"AI proposals accepted {percentage(ratio(accepted, answered))}"
+        f" ({accepted}/{answered}) · Response unknown {response_unknown}",
+        f"Disagreements {sum(item.get('disagreement', False) or item.get('response') == 'rejected' for item in proposals)}",
+        f"User {float(user):g} pts · AI {float(ai):g} pts · Attribution unknown {float(unresolved):g} pts"
+        f" · Decisions with unknown implementation {unknown_reflection}",
     ])
     return user_pct, lines
 
@@ -207,7 +208,7 @@ def cell(value):
 def section(title, headers, rows, expanded):
     result = ["", f"## {title}", ""]
     if not rows:
-        return result + ["해당 없음"]
+        return result + ["N/A"]
     if expanded:
         result.extend(["| " + " | ".join(headers) + " |",
                        "| " + " | ".join("---" for _ in headers) + " |"])
@@ -223,23 +224,23 @@ def decision_rows(items, group):
     for item in sorted(items, key=lambda row: row["id"]):
         if group == "decisions":
             share = item["user_fraction"]
-            origin = "귀속 미확인" if share is None else f"사용자 {share:.0%} / AI {1-share:.0%}"
+            origin = "Attribution unknown" if share is None else f"User {share:.0%} / AI {1-share:.0%}"
             points = decision_points(item)
             state = origin
             if points is not None:
                 user, ai, unknown = points
-                state += f" (사용자 {float(user):g}점 / AI {float(ai):g}점 / 미확인 {float(unknown):g}점)"
+                state += f" (User {float(user):g} pts / AI {float(ai):g} pts / Unknown {float(unknown):g} pts)"
         elif group == "requirements":
-            state = "유효" if item.get("active", True) else "취소·대체"
+            state = "Active" if item.get("active", True) else "Canceled or superseded"
         else:
-            state = {"approved": "명시 승인", "apply": "적용 요청", "revised": "수정 후 수용",
-                     "rejected": "명시 거부", "unknown": "반응 미확인"}[item.get("response", "unknown")]
+            state = {"approved": "Approved", "apply": "Requested implementation", "revised": "Accepted after revision",
+                     "rejected": "Rejected", "unknown": "Response unknown"}[item.get("response", "unknown")]
             if item.get("disagreement") or item.get("response") == "rejected":
-                state += " · 의견 차이"
+                state += " · Disagreement"
         related = item.get("paths", []) + item.get("decision_ids", [])
-        reflected = {"full": "완전", "partial": "부분", "none": "미반영",
-                     "unknown": "미확인"}[item["reflection"]]
-        rows.append([item["id"], item["summary"], f"가중치 {item['weight']}",
+        reflected = {"full": "Full", "partial": "Partial", "none": "Not implemented",
+                     "unknown": "Unknown"}[item["reflection"]]
+        rows.append([item["id"], item["summary"], f"Weight {item['weight']}",
                      reflected, state, ", ".join(related), ", ".join(item["evidence"])])
     return rows
 
@@ -247,13 +248,13 @@ def decision_rows(items, group):
 def detail_sections(snapshot, limits, groups, expanded):
     snapshot_bytes = json.dumps(snapshot, sort_keys=True, ensure_ascii=True).encode()
     digest = hashlib.sha256(snapshot_bytes).hexdigest()
-    sections = ["", "## 분석 범위", "",
-                f"- 산식 버전 `{VERSION}`",
-                f"- 범위 `{snapshot['scope']}`",
-                f"- 스냅숏 `{digest}`",
-                f"- 기준 {cell(snapshot.get('base') or '현재 상태 전체')}",
-                f"- 현재 커밋 {cell(snapshot.get('head') or '없음')}",
-                f"- 조사 파일 {len(snapshot['files'])}개 · 제외 {len(snapshot.get('skipped', {}))}개",
+    sections = ["", "## Analysis scope", "",
+                f"- Formula version `{VERSION}`",
+                f"- Scope `{snapshot['scope']}`",
+                f"- Snapshot `{digest}`",
+                f"- Baseline {cell(snapshot.get('base') or 'Current project state')}",
+                f"- Current commit {cell(snapshot.get('head') or 'None')}",
+                f"- Files inspected {len(snapshot['files'])} · Files excluded {len(snapshot.get('skipped', {}))}",
                 *[f"- {cell(item)}" for item in limits]]
     files = snapshot["files"]
     by_path = {}
@@ -268,13 +269,14 @@ def detail_sections(snapshot, limits, groups, expanded):
                      info.get("sha256") or ""])
     for path, reason in sorted(snapshot.get("skipped", {}).items()):
         rows.append([path, reason, "", "", ""])
-    sections += section("파일별 관련 결정", ("파일", "상태", "결정 ID", "이전 경로", "SHA-256"),
+    sections += section("Decisions by file", ("File", "Status", "Decision IDs", "Previous path", "SHA-256"),
                         rows, expanded)
     if snapshot["scope"] != "file" and groups["decisions"]:
-        sections += ["", "여러 파일에 연결된 결정은 전체 점수에 한 번 반영합니다."]
-    for title, name in (("의사결정", "decisions"), ("사용자 요구", "requirements"),
-                        ("AI 제안", "proposals")):
-        headers = ("ID", "요약", "영향도", "반영", "귀속 또는 상태", "관련 파일·결정", "근거")
+        sections += ["", "A decision linked to several files is counted once in the total."]
+    for title, name in (("Decisions", "decisions"), ("User requirements", "requirements"),
+                        ("AI proposals", "proposals")):
+        headers = ("ID", "Summary", "Weight", "Implementation", "Attribution or status",
+                   "Related files or decisions", "Evidence")
         sections += section(title, headers, decision_rows(groups[name], name), expanded)
     return sections
 
@@ -282,17 +284,17 @@ def detail_sections(snapshot, limits, groups, expanded):
 def render(snapshot, limits, groups, user_pct, lines, mode, output_format, position="top"):
     expanded = output_format == "detailed"
     if mode == "simple":
-        user = percentage(user_pct) if user_pct is not None else "산정 보류"
-        ai = percentage(1000 - user_pct) if user_pct is not None else "산정 보류"
+        user = percentage(user_pct) if user_pct is not None else "N/A"
+        ai = percentage(1000 - user_pct) if user_pct is not None else "N/A"
         separator = "\n" if expanded else " · "
-        return f"사용자 {user}{separator}AI {ai}\n"
+        return f"User {user}{separator}AI {ai}\n"
 
-    title = ["# Handprint 작업 점유율", ""] if expanded else []
+    title = ["# Handprint contribution share", ""] if expanded else []
     summary = [f"- {line}" for line in lines] if expanded else list(lines)
     if mode == "detail":
         details = detail_sections(snapshot, limits, groups, expanded)
         if position == "bottom":
-            summary = details[1:] + ["", "## 계산 결과", ""] + summary
+            summary = details[1:] + ["", "## Results", ""] + summary
         else:
             summary += details
     elif position == "bottom":

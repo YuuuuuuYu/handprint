@@ -2,11 +2,13 @@
 
 [English](README.md)
 
-Handprint는 파일이나 프로젝트의 최종 결과에 반영된 의사결정을 기준으로 사용자와 AI의 작업 점유율을 추정하는 스킬입니다. 사용자 요구와 AI 제안이 얼마나 반영됐는지, 사용자가 AI 제안을 얼마나 수용했는지, 결정의 출처를 뒷받침할 근거가 얼마나 확보됐는지도 확인할 수 있습니다.
+Handprint는 파일이나 프로젝트의 최종 동작·설계·제약에 **사용자의 의도와 AI의 독자적인 판단이 각각 얼마나 반영됐는지**를 추정합니다. 결과에 남은 의사결정을 기준으로 계산하며 코드 줄 수, 작업 시간, 프롬프트 길이, 커밋 수는 점수에 포함하지 않습니다.
+
+사용자가 결제 한도를 정했다면 AI가 구현 코드를 전부 작성해도 결제 한도는 사용자 결정입니다. AI가 별도로 재시도 정책을 정하고 실제 서비스 동작에 반영했다면 해당 정책은 AI 결정입니다.
 
 ## 설치
 
-[skills/handprint](skills/handprint)를 대상 프로젝트의 스킬 디렉터리에 복사합니다. Python 3.11 이상이 필요합니다. Git이 있으면 변경 이력을 활용하며, `--base` 옵션에는 Git이 필요합니다.
+[skills/handprint](skills/handprint)를 대상 프로젝트의 스킬 디렉터리에 복사합니다. Codex CLI, Claude Code, Gemini CLI는 동일한 [Agent Skills](https://agentskills.io/specification) 패키지를 사용하며 설치 경로와 호출 방식이 에이전트마다 다릅니다.
 
 | 에이전트 | 프로젝트 내 설치 경로 | 호출 |
 | --- | --- | --- |
@@ -21,6 +23,13 @@ GitHub CLI 2.90.0 이상이면 대상 프로젝트에서 바로 설치할 수 �
 gh skill install YuuuuuuYu/handprint handprint --agent codex --scope project
 ```
 
+## 실행 요건
+
+- **Python 3.11 이상**과 표준 라이브러리를 사용합니다. 에이전트에는 작업 디렉터리를 읽고 Python 명령을 실행할 권한이 필요합니다. 실행 환경에 따라 `python3`, `python`, `py -3`을 사용합니다.
+- **Git**은 일반 디렉터리 분석에서는 선택 사항입니다. `--base`로 변경분을 비교할 때는 Git 실행 파일과 저장소가 필요합니다.
+- **Markdown 저장**에는 쓰기 권한과 하드 링크를 지원하는 파일시스템이 필요합니다. 완성된 보고서를 기존 파일을 덮어쓰지 않고 저장하는 데 사용합니다.
+- 실행 스크립트에 별도 Python 패키지, Node.js, 데이터베이스, API 키는 필요하지 않습니다.
+
 ## 사용법
 
 아래는 Codex 기준입니다. Claude Code에서는 `$handprint`를 `/handprint`로 바꿉니다.
@@ -33,7 +42,13 @@ $handprint project --mode detail --format detailed --md --position bottom
 $handprint project --base v1.0.0 --evidence notes/decisions.ndjson --md review.md
 ```
 
-기본 실행은 현재 프로젝트의 사용자·AI 점유율만 표시합니다. 공백이 있는 경로는 따옴표로 감쌉니다. `file`이나 `files`에 경로를 생략하면 에이전트가 제공하는 활성 파일이나 선택 파일을 사용하고, 대상이 명확하지 않으면 경로를 확인합니다.
+기본 실행은 현재 프로젝트의 사용자·AI 점유율만 표시합니다. 채팅과 Markdown 보고서의 출력은 영어입니다.
+
+```text
+User 62.5% · AI 37.5%
+```
+
+공백이 있는 경로는 따옴표로 감쌉니다. `file`이나 `files`에 경로를 생략하면 에이전트가 제공하는 활성 파일이나 선택 파일을 사용하고, 대상이 명확하지 않으면 경로를 확인합니다.
 
 | 인자 | 기능 | 기본값 |
 | --- | --- | --- |

@@ -49,7 +49,7 @@ class HandprintTests(unittest.TestCase):
         self.assertEqual(summary.returncode, 0, summary.stderr)
         self.assertEqual(with_report.returncode, 0, with_report.stderr)
         self.assertIn(summary.stdout.splitlines()[0], with_report.stdout)
-        self.assertIn("사용자 58.3% · AI 41.7% · 근거 확보율 90.0%", summary.stdout)
+        self.assertIn("User 58.3% · AI 41.7% · Evidence coverage 90.0%", summary.stdout)
         original = report.read_text(encoding="utf-8")
         self.assertIn(summary.stdout.splitlines()[0], original)
         self.assertEqual(original.count("\n| retry | retry |"), 1)
@@ -64,16 +64,16 @@ class HandprintTests(unittest.TestCase):
             decision("one", 3, .25, "implementation.py"),
         ]}
         compact = run("score.py", "--mode", "simple", data=data)
-        self.assertEqual(compact.stdout, "사용자 25.0% · AI 75.0%\n")
+        self.assertEqual(compact.stdout, "User 25.0% · AI 75.0%\n")
         path = self.root / "simple.md"
         detailed = run("score.py", "--mode", "simple", "--format", "detailed",
                        "--md", str(path), data=data)
         self.assertEqual(detailed.returncode, 0, detailed.stderr)
-        self.assertEqual(detailed.stdout, "사용자 25.0%\nAI 75.0%\n")
+        self.assertEqual(detailed.stdout, "User 25.0%\nAI 75.0%\n")
         self.assertEqual(path.read_text(encoding="utf-8"), detailed.stdout)
         data["decisions"] = []
         pending = run("score.py", "--mode", "simple", data=data)
-        self.assertEqual(pending.stdout, "사용자 산정 보류 · AI 산정 보류\n")
+        self.assertEqual(pending.stdout, "User N/A · AI N/A\n")
 
     def test_detail_links_shared_decision_and_shows_allocated_points(self):
         for selection in (("project",), ("file", "implementation.py")):
@@ -87,7 +87,7 @@ class HandprintTests(unittest.TestCase):
                 self.assertEqual(detail.returncode, 0, detail.stderr)
                 self.assertIn("| implementation.py | file | shared |", detail.stdout)
                 self.assertEqual(detail.stdout.count("| shared | shared |"), 1)
-                self.assertIn("사용자 0.375점 / AI 1.125점", detail.stdout)
+                self.assertIn("User 0.375 pts / AI 1.125 pts", detail.stdout)
                 self.assertIn("fixture message 1", detail.stdout)
                 self.assertEqual("| test_implementation.py | file | shared |" in detail.stdout,
                                  selection[0] == "project")
@@ -95,16 +95,16 @@ class HandprintTests(unittest.TestCase):
                 compact = run("score.py", "--mode", "detail", data=data)
                 self.assertIn("- implementation.py · file · shared", compact.stdout)
                 self.assertIn("fixture message 1", compact.stdout)
-                self.assertNotIn("| 파일 | 상태 |", compact.stdout)
+                self.assertNotIn("| File | Status |", compact.stdout)
                 evidence = run("score.py", "--mode", "evidence", "--format", "detailed", data=data)
-                self.assertIn("근거 확보율 100.0%", evidence.stdout)
+                self.assertIn("Evidence coverage 100.0%", evidence.stdout)
                 self.assertNotIn("fixture message 1", evidence.stdout)
 
     def test_omitted_and_bare_options_use_simple_defaults(self):
         snap = self.snapshot()
         self.assertEqual(snap["scope"], "project")
         source = {"snapshot": snap, "decisions": [decision("one", 3, 1, "implementation.py")]}
-        expected = "사용자 100.0% · AI 0.0%\n"
+        expected = "User 100.0% · AI 0.0%\n"
         result = run("score.py", cwd=self.root, data=source)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, expected)
@@ -134,8 +134,8 @@ class HandprintTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 results[position] = result.stdout
                 reports[position] = path.read_text(encoding="utf-8")
-            anchor = "요구 반영률" if mode == "evidence" else "## 의사결정"
-            share = "사용자 100.0%"
+            anchor = "Requirements implemented" if mode == "evidence" else "## Decisions"
+            share = "User 100.0%"
             self.assertLess(reports["top"].index(share), reports["top"].index(anchor))
             self.assertGreater(reports["bottom"].index(share), reports["bottom"].index(anchor))
             self.assertEqual(results["top"], results["bottom"])
@@ -146,8 +146,8 @@ class HandprintTests(unittest.TestCase):
         record = decision("unknown", 5, None, "implementation.py")
         data = {"snapshot": snapshot, "decisions": [record]}
         result = run("score.py", "--mode", "evidence", data=data)
-        self.assertIn("산정 보류 · 근거 확보율 0.0%", result.stdout)
-        self.assertNotIn("사용자 0.0%", result.stdout)
+        self.assertIn("Insufficient evidence · Evidence coverage 0.0%", result.stdout)
+        self.assertNotIn("User 0.0%", result.stdout)
         data["decisions"].append(record)
         duplicate = run("score.py", data=data)
         self.assertEqual(duplicate.returncode, 2)
@@ -170,10 +170,10 @@ class HandprintTests(unittest.TestCase):
             ],
         })
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("요구 반영률 25.0%", result.stdout)
-        self.assertIn("AI 제안 반영률 75.0% · 반영 미확인 1건", result.stdout)
-        self.assertIn("AI 제안 수용률 50.0% (1/2건) · 반응 미확인 1건", result.stdout)
-        self.assertIn("의견 차이 1건", result.stdout)
+        self.assertIn("Requirements implemented 25.0%", result.stdout)
+        self.assertIn("AI proposals implemented 75.0% · Implementation unknown 1", result.stdout)
+        self.assertIn("AI proposals accepted 50.0% (1/2) · Response unknown 1", result.stdout)
+        self.assertIn("Disagreements 1", result.stdout)
 
     def test_acceptance_and_disagreement_are_independent_of_reflection(self):
         snapshot = self.snapshot("project")
@@ -181,11 +181,11 @@ class HandprintTests(unittest.TestCase):
         source = {"paths": ["implementation.py"], "weight": 3, "summary": "retry",
                   "evidence": ["fixture message 2"]}
         cases = [
-            ("unknown", "full", 0, "62.5%", "100.0%", "해당 없음 (0/0건)", 0),
-            ("approved", "full", 0, "62.5%", "100.0%", "100.0% (1/1건)", 0),
-            ("apply", "none", None, "100.0%", "0.0%", "100.0% (1/1건)", 0),
-            ("revised", "partial", .25, "71.9%", "50.0%", "100.0% (1/1건)", 1),
-            ("rejected", "none", 1, "100.0%", "0.0%", "0.0% (0/1건)", 1),
+            ("unknown", "full", 0, "62.5%", "100.0%", "N/A (0/0)", 0),
+            ("approved", "full", 0, "62.5%", "100.0%", "100.0% (1/1)", 0),
+            ("apply", "none", None, "100.0%", "0.0%", "100.0% (1/1)", 0),
+            ("revised", "partial", .25, "71.9%", "50.0%", "100.0% (1/1)", 1),
+            ("rejected", "none", 1, "100.0%", "0.0%", "0.0% (0/1)", 1),
         ]
         for response, reflection, share, percent, proposal_rate, adoption, disagreement in cases:
             with self.subTest(response=response):
@@ -199,10 +199,10 @@ class HandprintTests(unittest.TestCase):
                     "snapshot": snapshot, "decisions": decisions, "proposals": [proposal],
                 })
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(f"사용자 {percent} · AI", result.stdout)
-                self.assertIn(f"AI 제안 반영률 {proposal_rate}", result.stdout)
-                self.assertIn(f"AI 제안 수용률 {adoption}", result.stdout)
-                self.assertIn(f"의견 차이 {disagreement}건", result.stdout)
+                self.assertIn(f"User {percent} · AI", result.stdout)
+                self.assertIn(f"AI proposals implemented {proposal_rate}", result.stdout)
+                self.assertIn(f"AI proposals accepted {adoption}", result.stdout)
+                self.assertIn(f"Disagreements {disagreement}", result.stdout)
 
     def test_coverage_includes_possible_points_for_unknown_reflection(self):
         snapshot = self.snapshot("project")
@@ -216,8 +216,8 @@ class HandprintTests(unittest.TestCase):
         result = run("score.py", "--mode", "evidence",
                      data={"snapshot": snapshot, "decisions": decisions})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("근거 제한 · 사용자 62.5% · AI 37.5% · 근거 확보율 66.7%", result.stdout)
-        self.assertIn("귀속 미확인 3점 · 결정 반영 미확인 1건", result.stdout)
+        self.assertIn("Limited evidence · User 62.5% · AI 37.5% · Evidence coverage 66.7%", result.stdout)
+        self.assertIn("Attribution unknown 3 pts · Decisions with unknown implementation 1", result.stdout)
 
     def test_baseline_tracks_renames_deletions_and_untracked_changes(self):
         def git(*args):

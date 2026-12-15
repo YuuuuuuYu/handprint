@@ -11,7 +11,7 @@ Supply UTF-8 NDJSON. Each nonempty line is an object with a `role` (`user`, `ai`
 
 ## Scorer input
 
-Send one JSON object on standard input with `snapshot` copied from the scope inspector and the following arrays. IDs must be unique within each array. Use `limits` for gaps in conversation access, partial inspection, known conflicts or other limits of the data. All evidence entries are short strings identifying and summarizing the source. Use portable project-relative paths with forward slashes.
+Send one JSON object on standard input with `snapshot` copied from the scope inspector and the following arrays. IDs must be unique within each array. Use `limits` for gaps in conversation access, partial inspection, known conflicts or other limits of the data. All evidence entries are short strings identifying and summarizing the source. Write summaries, evidence explanations, and analysis limits in English for the report. Preserve original identifiers, file paths, and source locators. Use portable project-relative paths with forward slashes.
 
 | Key | Fields |
 | --- | --- |
