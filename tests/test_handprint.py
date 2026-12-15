@@ -43,11 +43,12 @@ class HandprintTests(unittest.TestCase):
             decision("outside", 5, 0, "elsewhere.py"),
         ]}
         report = self.root / "report.md"
-        summary = run("score.py", data=data)
-        with_report = run("score.py", "--md", str(report), data=data)
+        summary = run("score.py", "--mode", "evidence", data=data)
+        with_report = run("score.py", "--mode", "detail", "--format", "detailed",
+                          "--md", str(report), data=data)
         self.assertEqual(summary.returncode, 0, summary.stderr)
         self.assertEqual(with_report.returncode, 0, with_report.stderr)
-        self.assertEqual(summary.stdout, with_report.stdout)
+        self.assertIn(summary.stdout.splitlines()[0], with_report.stdout)
         self.assertIn("사용자 58.3% · AI 41.7% · 근거 확보율 90.0%", summary.stdout)
         original = report.read_text(encoding="utf-8")
         self.assertIn(summary.stdout.splitlines()[0], original)
@@ -99,11 +100,52 @@ class HandprintTests(unittest.TestCase):
                 self.assertIn("근거 확보율 100.0%", evidence.stdout)
                 self.assertNotIn("fixture message 1", evidence.stdout)
 
+    def test_omitted_and_bare_options_use_simple_defaults(self):
+        snap = self.snapshot()
+        self.assertEqual(snap["scope"], "project")
+        source = {"snapshot": snap, "decisions": [decision("one", 3, 1, "implementation.py")]}
+        expected = "사용자 100.0% · AI 0.0%\n"
+        result = run("score.py", cwd=self.root, data=source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, expected)
+        self.assertFalse((self.root / "handprint.md").exists())
+
+        report = run("score.py", "--mode", "--format", "--position", "--md",
+                     cwd=self.root, data=source)
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertEqual(report.stdout, expected)
+        self.assertEqual((self.root / "handprint.md").read_text(encoding="utf-8"), expected)
+        inspection = run("inspect_scope.py", "--md", "--evidence", cwd=self.root)
+        self.assertEqual(inspection.returncode, 0, inspection.stderr)
+        data = json.loads(inspection.stdout)
+        self.assertEqual(data["snapshot"]["skipped"], {"handprint.md": "excluded"})
+        self.assertEqual(data["evidence"], [])
+
+    def test_position_reorders_only_markdown(self):
+        data = {"snapshot": self.snapshot("file", "implementation.py"),
+                "decisions": [decision("one", 3, 1, "implementation.py")]}
+        results = {}
+        reports = {}
+        for mode in ("evidence", "detail"):
+            for position in ("top", "bottom"):
+                path = self.root / f"{mode}-{position}.md"
+                result = run("score.py", "--mode", mode, "--position", position,
+                             "--md", str(path), data=data)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                results[position] = result.stdout
+                reports[position] = path.read_text(encoding="utf-8")
+            anchor = "요구 반영률" if mode == "evidence" else "## 의사결정"
+            share = "사용자 100.0%"
+            self.assertLess(reports["top"].index(share), reports["top"].index(anchor))
+            self.assertGreater(reports["bottom"].index(share), reports["bottom"].index(anchor))
+            self.assertEqual(results["top"], results["bottom"])
+        self.assertEqual((self.root / "implementation.py").read_text(encoding="utf-8"), "pass\n")
+
     def test_unknown_does_not_create_a_share_and_duplicate_is_rejected(self):
         snapshot = self.snapshot("file", "implementation.py")
         record = decision("unknown", 5, None, "implementation.py")
         data = {"snapshot": snapshot, "decisions": [record]}
-        result = run("score.py", data=data)
+        result = run("score.py", "--mode", "evidence", data=data)
         self.assertIn("산정 보류 · 근거 확보율 0.0%", result.stdout)
         self.assertNotIn("사용자 0.0%", result.stdout)
         data["decisions"].append(record)
@@ -115,7 +157,7 @@ class HandprintTests(unittest.TestCase):
         snapshot = self.snapshot("project")
         evidence = ["user turn 2"]
         source = {"paths": ["implementation.py"], "evidence": evidence, "summary": "x"}
-        result = run("score.py", data={"snapshot": snapshot,
+        result = run("score.py", "--mode", "evidence", data={"snapshot": snapshot,
             "requirements": [
                 dict(source, id="r1", weight=5, reflection="partial"),
                 dict(source, id="r2", weight=5, reflection="none", active=False),
@@ -150,6 +192,7 @@ class HandprintTests(unittest.TestCase):
         self.assertEqual(snap["files"]["renamed file.py"]["previous_path"], "implementation.py")
         self.assertEqual(snap["files"]["test_implementation.py"]["state"], "deleted")
         self.assertEqual(snap["base"], git("rev-parse", "HEAD"))
+        self.assertEqual(self.snapshot("--base"), snap)
         self.assertIn("test_implementation.py", self.snapshot("project")["files"])
 
     def test_evidence_file_and_markdown_output_excluded(self):

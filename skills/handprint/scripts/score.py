@@ -270,7 +270,7 @@ def detail_sections(snapshot, limits, groups, expanded):
     return sections
 
 
-def render(snapshot, limits, groups, user_pct, lines, mode, output_format):
+def render(snapshot, limits, groups, user_pct, lines, mode, output_format, position="top"):
     expanded = output_format == "detailed"
     if mode == "simple":
         user = percentage(user_pct) if user_pct is not None else "산정 보류"
@@ -278,13 +278,17 @@ def render(snapshot, limits, groups, user_pct, lines, mode, output_format):
         separator = "\n" if expanded else " · "
         return f"사용자 {user}{separator}AI {ai}\n"
 
-    if expanded:
-        rendered = ["# Handprint 작업 점유율", "", *[f"- {line}" for line in lines]]
-    else:
-        rendered = list(lines)
+    title = ["# Handprint 작업 점유율", ""] if expanded else []
+    summary = [f"- {line}" for line in lines] if expanded else list(lines)
     if mode == "detail":
-        rendered += detail_sections(snapshot, limits, groups, expanded)
-    return "\n".join(rendered) + "\n"
+        details = detail_sections(snapshot, limits, groups, expanded)
+        if position == "bottom":
+            summary = details[1:] + ["", "## 계산 결과", ""] + summary
+        else:
+            summary += details
+    elif position == "bottom":
+        summary = summary[1:] + [summary[0]]
+    return "\n".join(title + summary) + "\n"
 
 
 def save_report(path, content):
@@ -298,21 +302,27 @@ def save_report(path, content):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--md", help="create a new Markdown report at this path")
-    parser.add_argument("--mode", choices=("simple", "evidence", "detail"),
-                        help="content to include in the output")
-    parser.add_argument("--format", choices=("compact", "detailed"),
-                        help="presentation of the selected output")
+    parser.add_argument("--md", nargs="?", const="handprint.md",
+                        help="create a new Markdown report (default path: handprint.md)")
+    parser.add_argument("--mode", nargs="?", const="simple", default="simple",
+                        choices=("simple", "evidence", "detail"),
+                        help="content to include in the output (default: simple)")
+    parser.add_argument("--format", nargs="?", const="compact", default="compact",
+                        choices=("compact", "detailed"),
+                        help="presentation layout (default: compact)")
+    parser.add_argument("--position", nargs="?", const="top", default="top",
+                        choices=("top", "bottom"),
+                        help="position of the calculation in Markdown only (default: top)")
     args = parser.parse_args()
     try:
         snapshot, limits, groups = read_analysis(json.load(sys.stdin))
         user_pct, lines = tally(snapshot, limits, groups)
         if args.md:
             markdown = render(snapshot, limits, groups, user_pct, lines,
-                              args.mode or "detail", args.format or "detailed")
+                              args.mode, args.format, args.position)
             save_report(args.md, markdown)
         summary = render(snapshot, limits, groups, user_pct, lines,
-                         args.mode or "evidence", args.format or "compact")
+                         args.mode, args.format)
         print(summary, end="")
     except (ValueError, OSError) as error:
         print(f"handprint: {error}", file=sys.stderr)

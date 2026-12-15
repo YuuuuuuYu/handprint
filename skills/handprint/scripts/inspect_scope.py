@@ -147,7 +147,8 @@ def inspect(args):
         output = Path(os.path.abspath(cwd / args.md))
         if output.is_relative_to(root):
             excluded.add(output.relative_to(root).as_posix())
-    for filename in args.evidence:
+    evidence_paths = [filename for filename in args.evidence if filename is not None]
+    for filename in evidence_paths:
         path = Path(os.path.abspath(cwd / filename))
         if path.is_relative_to(root):
             excluded.add(path.relative_to(root).as_posix())
@@ -176,17 +177,17 @@ def inspect(args):
     return {"snapshot": {"scope": args.scope, "paths": sorted(explicit), "base": base,
                          "head": head.decode().strip() if head else None,
                          "files": files, "skipped": skipped},
-            "root": str(root), "evidence": load_evidence(args.evidence)}
+            "root": str(root), "evidence": load_evidence(evidence_paths)}
 
 
 def main():
     # argparse's intermixed parser accepts flags before or after the path list.
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scope", choices=("file", "files", "project"))
+    parser.add_argument("scope", nargs="?", default="project", choices=("file", "files", "project"))
     parser.add_argument("paths", nargs="*")
-    parser.add_argument("--base")
-    parser.add_argument("--evidence", action="append", default=[])
-    parser.add_argument("--md")
+    parser.add_argument("--base", nargs="?", const="HEAD")
+    parser.add_argument("--evidence", nargs="?", action="append", default=[])
+    parser.add_argument("--md", nargs="?", const="handprint.md")
     try:
         result = inspect(parser.parse_intermixed_args())
         print(json.dumps(result, ensure_ascii=True))
