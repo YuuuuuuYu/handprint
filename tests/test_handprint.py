@@ -1,0 +1,127 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "skills/handprint/scripts"
+
+
+def run(script, *args, cwd=None, data=None):
+    return subprocess.run([sys.executable, str(SCRIPTS / script), *args], cwd=cwd,
+                          input=json.dumps(data) if data is not None else None,
+                          capture_output=True, text=True)
+
+
+def decision(key, weight, share, *paths, reflection="full"):
+    return {"id": key, "summary": key, "weight": weight, "user_fraction": share,
+            "paths": list(paths), "reflection": reflection, "evidence": ["fixture message 1"]}
+
+
+class HandprintTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        for name in ("implementation.py", "test_implementation.py", "elsewhere.py"):
+            (self.root / name).write_text("pass\n", encoding="utf-8")
+
+    def snapshot(self, *args):
+        result = run("inspect_scope.py", *args, cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["snapshot"]
+
+    def test_aggregation_and_report_share_a_single_calculation(self):
+        snapshot = self.snapshot("files", "implementation.py", "test_implementation.py")
+        data = {"snapshot": snapshot, "decisions": [
+            decision("limit", 5, 1, "implementation.py"),
+            decision("retry", 3, 0, "implementation.py", "test_implementation.py"),
+            decision("error", 1, .25, "implementation.py"),
+            decision("threshold", 1, None, "implementation.py"),
+            decision("removed", 5, 0, "implementation.py", reflection="none"),
+            decision("outside", 5, 0, "elsewhere.py"),
+        ]}
+        report = self.root / "report.md"
+        summary = run("score.py", data=data)
+        with_report = run("score.py", "--md", str(report), data=data)
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertEqual(with_report.returncode, 0, with_report.stderr)
+        self.assertEqual(summary.stdout, with_report.stdout)
+        self.assertIn("사용자 58.3% · AI 41.7% · 근거 확보율 90.0%", summary.stdout)
+        original = report.read_text(encoding="utf-8")
+        self.assertIn(summary.stdout.splitlines()[0], original)
+        self.assertEqual(original.count("| retry |"), 1)
+        self.assertNotIn("| outside |", original)
+        refused = run("score.py", "--md", str(report), data=data)
+        self.assertEqual(refused.returncode, 2)
+        self.assertEqual(original, report.read_text(encoding="utf-8"))
+
+    def test_unknown_does_not_create_a_share_and_duplicate_is_rejected(self):
+        snapshot = self.snapshot("file", "implementation.py")
+        record = decision("unknown", 5, None, "implementation.py")
+        data = {"snapshot": snapshot, "decisions": [record]}
+        result = run("score.py", data=data)
+        self.assertIn("산정 보류 · 근거 확보율 0.0%", result.stdout)
+        self.assertNotIn("사용자 0.0%", result.stdout)
+        data["decisions"].append(record)
+        duplicate = run("score.py", data=data)
+        self.assertEqual(duplicate.returncode, 2)
+        self.assertIn("duplicate decisions id", duplicate.stderr)
+
+    def test_requirement_and_proposal_subtotals(self):
+        snapshot = self.snapshot("project")
+        evidence = ["user turn 2"]
+        source = {"paths": ["implementation.py"], "evidence": evidence, "summary": "x"}
+        result = run("score.py", data={"snapshot": snapshot,
+            "requirements": [
+                dict(source, id="r1", weight=5, reflection="partial"),
+                dict(source, id="r2", weight=5, reflection="none", active=False),
+                dict(source, id="r3", weight=5, reflection="none", paths=["missing.py"]),
+            ],
+            "proposals": [
+                dict(source, id="p1", weight=3, reflection="full", response="approved"),
+                dict(source, id="p2", weight=1, reflection="none", response="rejected"),
+                dict(source, id="p3", weight=5, reflection="unknown"),
+            ],
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("요구 반영률 25.0%", result.stdout)
+        self.assertIn("AI 제안 반영률 75.0% · 반영 미확인 1건", result.stdout)
+        self.assertIn("의견 차이 1건", result.stdout)
+
+    def test_baseline_tracks_renames_deletions_and_untracked_changes(self):
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=self.root, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q")
+        git("add", ".")
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+            "commit", "-qm", "base")
+        git("mv", "implementation.py", "renamed file.py")
+        git("rm", "test_implementation.py")
+        (self.root / "untracked.py").write_text("pass\n", encoding="utf-8")
+        snap = self.snapshot("project", "--base", "HEAD")
+        self.assertEqual(set(snap["files"]), {"renamed file.py", "test_implementation.py",
+                                             "untracked.py"})
+        self.assertEqual(snap["files"]["renamed file.py"]["previous_path"], "implementation.py")
+        self.assertEqual(snap["files"]["test_implementation.py"]["state"], "deleted")
+        self.assertEqual(snap["base"], git("rev-parse", "HEAD"))
+        self.assertIn("test_implementation.py", self.snapshot("project")["files"])
+
+    def test_evidence_file_and_markdown_output_excluded(self):
+        (self.root / "prior.ndjson").write_text(
+            '{"role":"user","ref":"old:2","summary":"Set limit"}\n', encoding="utf-8")
+        (self.root / "report.md").write_text("old report\n", encoding="utf-8")
+        result = run("inspect_scope.py", "project", "--evidence", "prior.ndjson",
+                     "--md", "report.md", cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["evidence"][0]["ref"], "old:2")
+        self.assertEqual(data["snapshot"]["skipped"], {"prior.ndjson": "excluded",
+                                                      "report.md": "excluded"})
+
+
+if __name__ == "__main__":
+    unittest.main()
