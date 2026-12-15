@@ -20,7 +20,7 @@ Send one JSON object on standard input with `snapshot` copied from the scope ins
 | `proposals` | `id`, `summary`, `paths` or `decision_ids`, `weight`, `reflection`, `evidence`, optional `response` and `disagreement` |
 | `limits` | Strings describing limits of the analysis |
 
-Reflection uses `full`, `partial`, `none`, or `unknown`. Proposal response uses `approved`, `apply`, `revised`, `rejected`, or `unknown`. Set `disagreement` to true for a substantive objection or revision request. A historic proposal can link to the scope through intended paths even if none of its changes survived. Give non-reflected requirements and proposals their intended paths when known. A project-wide requirement with no known path may be included in a full project analysis.
+Reflection uses `full`, `partial`, `none`, or `unknown`. Proposal response uses `approved`, `apply`, `revised`, `rejected`, or `unknown`. Use the latest explicit user response. Use `revised` only when the user accepted the revised proposal. Leave the response `unknown` for a revision request still awaiting a conclusion, and set `disagreement` to true for a substantive objection or revision request. Keep `response` independent of artifact reflection. For example, use `approved` with `none` when the user approved a proposal whose absence from the result is confirmed. A historic proposal can link to the scope through intended paths even if none of its changes survived. Give non-reflected requirements and proposals their intended paths when known. A project-wide requirement with no known path may be included in a full project analysis.
 
 ```json
 {

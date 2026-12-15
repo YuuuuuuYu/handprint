@@ -10,10 +10,11 @@ from pathlib import Path, PurePosixPath
 import sys
 import tempfile
 
-VERSION = "0.1"
+VERSION = "0.2"
 REFLECTION = {"full": Fraction(1), "partial": Fraction(1, 2), "none": Fraction(0),
               "unknown": None}
-RESPONSE = {"approved", "apply", "revised", "rejected", "unknown"}
+ACCEPTED = {"approved", "apply", "revised"}
+RESPONSE = ACCEPTED | {"rejected", "unknown"}
 
 
 def need(condition, message):
@@ -154,17 +155,19 @@ def decision_points(decision):
 def tally(snapshot, limits, groups):
     user = ai = unresolved = Fraction(0)
     unknown_reflection = 0
+    possible_points = 0
     for decision in groups["decisions"]:
         points = decision_points(decision)
         if points is None:
             unknown_reflection += 1
+            possible_points += decision["weight"]
             continue
         user += points[0]
         ai += points[1]
         unresolved += points[2]
 
     user_pct = ratio(user, user + ai)
-    coverage = ratio(user + ai, user + ai + unresolved)
+    coverage = ratio(user + ai, user + ai + unresolved + possible_points)
     partial = bool(limits or unresolved or unknown_reflection or
                    any(reason in {"unreadable", "outside project"}
                        for reason in snapshot.get("skipped", {}).values()) or
@@ -175,6 +178,10 @@ def tally(snapshot, limits, groups):
     proposals = groups["proposals"]
     req_pct, req_unknown = metric(requirements)
     ai_pct, ai_unknown = metric(proposals)
+    responses = [item.get("response", "unknown") for item in proposals]
+    response_unknown = responses.count("unknown")
+    answered = len(responses) - response_unknown
+    accepted = sum(response in ACCEPTED for response in responses)
 
     lines = [status]
     if user_pct is not None:
@@ -183,6 +190,8 @@ def tally(snapshot, limits, groups):
     lines.extend([
         f"요구 반영률 {percentage(req_pct)} · 반영 미확인 {req_unknown}건",
         f"AI 제안 반영률 {percentage(ai_pct)} · 반영 미확인 {ai_unknown}건",
+        f"AI 제안 수용률 {percentage(ratio(accepted, answered))}"
+        f" ({accepted}/{answered}건) · 반응 미확인 {response_unknown}건",
         f"의견 차이 {sum(item.get('disagreement', False) or item.get('response') == 'rejected' for item in proposals)}건",
         f"사용자 {float(user):g}점 · AI {float(ai):g}점 · 귀속 미확인 {float(unresolved):g}점"
         f" · 결정 반영 미확인 {unknown_reflection}건",

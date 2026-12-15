@@ -172,7 +172,52 @@ class HandprintTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("요구 반영률 25.0%", result.stdout)
         self.assertIn("AI 제안 반영률 75.0% · 반영 미확인 1건", result.stdout)
+        self.assertIn("AI 제안 수용률 50.0% (1/2건) · 반응 미확인 1건", result.stdout)
         self.assertIn("의견 차이 1건", result.stdout)
+
+    def test_acceptance_and_disagreement_are_independent_of_reflection(self):
+        snapshot = self.snapshot("project")
+        limit = decision("limit", 5, 1, "implementation.py")
+        source = {"paths": ["implementation.py"], "weight": 3, "summary": "retry",
+                  "evidence": ["fixture message 2"]}
+        cases = [
+            ("unknown", "full", 0, "62.5%", "100.0%", "해당 없음 (0/0건)", 0),
+            ("approved", "full", 0, "62.5%", "100.0%", "100.0% (1/1건)", 0),
+            ("apply", "none", None, "100.0%", "0.0%", "100.0% (1/1건)", 0),
+            ("revised", "partial", .25, "71.9%", "50.0%", "100.0% (1/1건)", 1),
+            ("rejected", "none", 1, "100.0%", "0.0%", "0.0% (0/1건)", 1),
+        ]
+        for response, reflection, share, percent, proposal_rate, adoption, disagreement in cases:
+            with self.subTest(response=response):
+                decisions = [limit]
+                if share is not None:
+                    decisions.append(decision("retry", 3, share, "implementation.py",
+                                              "test_implementation.py"))
+                proposal = dict(source, id="p1", reflection=reflection, response=response,
+                                disagreement=response == "revised")
+                result = run("score.py", "--mode", "evidence", data={
+                    "snapshot": snapshot, "decisions": decisions, "proposals": [proposal],
+                })
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"사용자 {percent} · AI", result.stdout)
+                self.assertIn(f"AI 제안 반영률 {proposal_rate}", result.stdout)
+                self.assertIn(f"AI 제안 수용률 {adoption}", result.stdout)
+                self.assertIn(f"의견 차이 {disagreement}건", result.stdout)
+
+    def test_coverage_includes_possible_points_for_unknown_reflection(self):
+        snapshot = self.snapshot("project")
+        decisions = [
+            decision("limit", 5, 1, "implementation.py"),
+            decision("retry", 3, 0, "implementation.py"),
+            decision("legacy", 3, None, "implementation.py"),
+            decision("timeout", 1, None, "implementation.py", reflection="unknown"),
+            decision("removed", 5, 0, "implementation.py", reflection="none"),
+        ]
+        result = run("score.py", "--mode", "evidence",
+                     data={"snapshot": snapshot, "decisions": decisions})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("근거 제한 · 사용자 62.5% · AI 37.5% · 근거 확보율 66.7%", result.stdout)
+        self.assertIn("귀속 미확인 3점 · 결정 반영 미확인 1건", result.stdout)
 
     def test_baseline_tracks_renames_deletions_and_untracked_changes(self):
         def git(*args):

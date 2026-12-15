@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-Handprint is an agent skill that estimates the user's and AI's share of the decisions reflected in a file or project. It also tracks how much of the user's request was implemented, which AI proposals made it into the result, and how much of the attribution is supported by evidence.
+Handprint is an agent skill that estimates the user's and AI's share of the decisions reflected in a file or project. It also tracks how much of the user's request was implemented, which AI proposals the user accepted, which made it into the result, and how much of the attribution is supported by evidence.
 
 ## Install
 
@@ -52,10 +52,26 @@ The output mode and format apply to chat and Markdown. Position applies to the M
 Handprint assigns each decision a weight of 5, 3, or 1 for core, material, or minor impact. It multiplies that weight by the degree of implementation and assigns the resulting points according to the user/AI contribution to that decision. A shared decision linked to several files is counted once in the selected scope.
 
 - **Simple** shows the two shares, or reports that they cannot be calculated when no attribution is supported.
-- **Evidence** also shows attribution coverage, implementation of user requirements and AI proposals, disagreements, and raw points.
+- **Evidence** also shows attribution coverage, implementation of user requirements and AI proposals, proposal acceptance, disagreements, and raw points.
 - **Detail** adds the inspected files, links between files and decisions, and each decision's weight, implementation status, allocated points, and evidence.
 
 See the [scoring rubric](skills/handprint/references/rubric.md) for the full rules and the [evidence schema](skills/handprint/references/evidence-schema.md) for importing prior context. An agent interprets the available evidence. The scoring script takes that structured input and performs the calculation without a network call.
+
+## Worked examples
+
+In these examples the user specified a payment limit (weight 5). Retry-related decisions have weight 3 unless stated otherwise. Use `--mode evidence` to see acceptance and coverage, or `--mode detail` to trace decisions to the affected files.
+
+| Case | User / AI share | How Handprint counts it |
+| --- | --- | --- |
+| AI implements the fully specified limit across service code, tests, and documentation | 100.0% / 0.0% | One reflected user decision |
+| AI chooses a retry policy independently and the result uses it | 62.5% / 37.5% | User 5 points and AI 3 points. User response can be unknown. |
+| User approves an AI recommendation and it is implemented | 62.5% / 37.5% | User acceptance and implementation are both confirmed. The approved retry design originated with the AI. |
+| User approves that recommendation and it is still unimplemented | 100.0% / 0.0% | The known proposal is accepted but has zero implementation points. |
+| User changes a material condition of the AI retry design and the revised version is accepted and implemented | 71.9% / 28.1% | The retry design is split 25% user and 75% AI, giving totals of 5.75 and 2.25 points. |
+| User rejects the AI retry design and defines the implemented replacement | 100.0% / 0.0% | The replacement earns 3 user points and the rejected proposal records one disagreement. |
+| The 62.5% / 37.5% case also contains a reflected decision of unknown origin (weight 3) and a decision of unverified implementation (weight 1) | 62.5% / 37.5% | Identified evidence coverage drops to 66.7% (8 of 12 possible points). |
+
+Proposal acceptance uses explicit user responses. Proposal implementation uses the current files. Evidence coverage is conservative for identified decisions. Missing history can still limit the analysis, and the simple mode displays only the two share estimates.
 
 ## Contribute
 
