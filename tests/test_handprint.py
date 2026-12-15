@@ -51,11 +51,53 @@ class HandprintTests(unittest.TestCase):
         self.assertIn("사용자 58.3% · AI 41.7% · 근거 확보율 90.0%", summary.stdout)
         original = report.read_text(encoding="utf-8")
         self.assertIn(summary.stdout.splitlines()[0], original)
-        self.assertEqual(original.count("| retry |"), 1)
+        self.assertEqual(original.count("\n| retry | retry |"), 1)
         self.assertNotIn("| outside |", original)
         refused = run("score.py", "--md", str(report), data=data)
         self.assertEqual(refused.returncode, 2)
         self.assertEqual(original, report.read_text(encoding="utf-8"))
+
+    def test_simple_output_only_contains_shares_in_each_format(self):
+        snapshot = self.snapshot("file", "implementation.py")
+        data = {"snapshot": snapshot, "decisions": [
+            decision("one", 3, .25, "implementation.py"),
+        ]}
+        compact = run("score.py", "--mode", "simple", data=data)
+        self.assertEqual(compact.stdout, "사용자 25.0% · AI 75.0%\n")
+        path = self.root / "simple.md"
+        detailed = run("score.py", "--mode", "simple", "--format", "detailed",
+                       "--md", str(path), data=data)
+        self.assertEqual(detailed.returncode, 0, detailed.stderr)
+        self.assertEqual(detailed.stdout, "사용자 25.0%\nAI 75.0%\n")
+        self.assertEqual(path.read_text(encoding="utf-8"), detailed.stdout)
+        data["decisions"] = []
+        pending = run("score.py", "--mode", "simple", data=data)
+        self.assertEqual(pending.stdout, "사용자 산정 보류 · AI 산정 보류\n")
+
+    def test_detail_links_shared_decision_and_shows_allocated_points(self):
+        for selection in (("project",), ("file", "implementation.py")):
+            with self.subTest(selection=selection):
+                snapshot = self.snapshot(*selection)
+                data = {"snapshot": snapshot, "decisions": [
+                    decision("shared", 3, .25, "implementation.py", "test_implementation.py",
+                             reflection="partial"),
+                ]}
+                detail = run("score.py", "--mode", "detail", "--format", "detailed", data=data)
+                self.assertEqual(detail.returncode, 0, detail.stderr)
+                self.assertIn("| implementation.py | file | shared |", detail.stdout)
+                self.assertEqual(detail.stdout.count("| shared | shared |"), 1)
+                self.assertIn("사용자 0.375점 / AI 1.125점", detail.stdout)
+                self.assertIn("fixture message 1", detail.stdout)
+                self.assertEqual("| test_implementation.py | file | shared |" in detail.stdout,
+                                 selection[0] == "project")
+
+                compact = run("score.py", "--mode", "detail", data=data)
+                self.assertIn("- implementation.py · file · shared", compact.stdout)
+                self.assertIn("fixture message 1", compact.stdout)
+                self.assertNotIn("| 파일 | 상태 |", compact.stdout)
+                evidence = run("score.py", "--mode", "evidence", "--format", "detailed", data=data)
+                self.assertIn("근거 확보율 100.0%", evidence.stdout)
+                self.assertNotIn("fixture message 1", evidence.stdout)
 
     def test_unknown_does_not_create_a_share_and_duplicate_is_rejected(self):
         snapshot = self.snapshot("file", "implementation.py")

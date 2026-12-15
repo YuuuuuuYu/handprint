@@ -34,9 +34,32 @@ $handprint project --base v1.0.0
 $handprint project --evidence notes/decisions.ndjson --md handprint.md
 ```
 
-기본 출력은 대화 요약입니다. `--md`를 주면 점수, 결정 근거, 파일 범위와 스냅숏을 Markdown으로도 저장합니다. 이미 존재하는 보고서는 덮어쓰지 않습니다.
+### 출력 모드
 
-예시 결과
+| 옵션 | 출력 내용 |
+| --- | --- |
+| `--mode simple` | 사용자·AI 점유율만 표시합니다. 근거가 부족하면 양쪽 모두 산정 보류로 표시합니다. |
+| `--mode evidence` | 기존 요약을 표시합니다. 점유율, 근거 확보율, 요구 반영률, AI 제안 반영률, 의견 차이, 원점수가 포함됩니다. |
+| `--mode detail` | 기존 요약에 파일별로 연결된 결정, 가중치, 반영 여부, 사용자·AI 배점과 근거 출처를 추가합니다. |
+
+`--format compact`는 짧은 줄로 표시하고, `--format detailed`는 제목과 표를 사용합니다. 단순 모드는 두 수치만 한 줄 또는 두 줄에 표시합니다.
+
+채팅의 기본값은 `evidence / compact`입니다. `--md`를 추가하면 Markdown도 저장하며, 파일의 기본값은 `detail / detailed`입니다. 명시한 모드와 형식은 채팅과 파일 모두에 적용됩니다. 이미 존재하는 보고서는 덮어쓰지 않습니다.
+
+```text
+$handprint project --mode simple
+$handprint project --mode evidence --format detailed
+$handprint project --mode detail --format compact
+$handprint file src/PaymentService.java --mode detail --format detailed --md handprint.md
+```
+
+단순 출력 예시
+
+```text
+사용자 58.3% · AI 41.7%
+```
+
+근거 출력 예시
 
 ```text
 근거 제한 · 사용자 58.3% · AI 41.7% · 근거 확보율 90.0%

@@ -139,21 +139,29 @@ def metric(records):
     return ratio(points, sum(item["weight"] for item in checked)), len(records) - len(checked)
 
 
+def decision_points(decision):
+    reflection = REFLECTION[decision["reflection"]]
+    share = decision["user_fraction"]
+    if reflection is None:
+        return None
+    points = decision["weight"] * reflection
+    if share is None:
+        return (0, 0, points)
+    user = points * Fraction(share)
+    return (user, points - user, 0)
+
+
 def tally(snapshot, limits, groups):
     user = ai = unresolved = Fraction(0)
     unknown_reflection = 0
     for decision in groups["decisions"]:
-        reflection = REFLECTION[decision["reflection"]]
-        if reflection is None:
+        points = decision_points(decision)
+        if points is None:
             unknown_reflection += 1
             continue
-        points = decision["weight"] * reflection
-        share = decision["user_fraction"]
-        if share is None:
-            unresolved += points
-        else:
-            user += points * Fraction(share)
-            ai += points * (1 - Fraction(share))
+        user += points[0]
+        ai += points[1]
+        unresolved += points[2]
 
     user_pct = ratio(user, user + ai)
     coverage = ratio(user + ai, user + ai + unresolved)
@@ -179,7 +187,7 @@ def tally(snapshot, limits, groups):
         f"사용자 {float(user):g}점 · AI {float(ai):g}점 · 귀속 미확인 {float(unresolved):g}점"
         f" · 결정 반영 미확인 {unknown_reflection}건",
     ])
-    return lines
+    return user_pct, lines
 
 
 def cell(value):
@@ -187,11 +195,50 @@ def cell(value):
     return escaped.replace("|", "&#124;").replace("`", "&#96;").replace("[", "&#91;")
 
 
-def report(snapshot, limits, groups, lines):
+def section(title, headers, rows, expanded):
+    result = ["", f"## {title}", ""]
+    if not rows:
+        return result + ["해당 없음"]
+    if expanded:
+        result.extend(["| " + " | ".join(headers) + " |",
+                       "| " + " | ".join("---" for _ in headers) + " |"])
+        result.extend("| " + " | ".join(map(cell, row)) + " |" for row in rows)
+    else:
+        result.extend("- " + " · ".join(cell(value) for value in row if value != "")
+                      for row in rows)
+    return result
+
+
+def decision_rows(items, group):
+    rows = []
+    for item in sorted(items, key=lambda row: row["id"]):
+        if group == "decisions":
+            share = item["user_fraction"]
+            origin = "귀속 미확인" if share is None else f"사용자 {share:.0%} / AI {1-share:.0%}"
+            points = decision_points(item)
+            state = origin
+            if points is not None:
+                user, ai, unknown = points
+                state += f" (사용자 {float(user):g}점 / AI {float(ai):g}점 / 미확인 {float(unknown):g}점)"
+        elif group == "requirements":
+            state = "유효" if item.get("active", True) else "취소·대체"
+        else:
+            state = {"approved": "명시 승인", "apply": "적용 요청", "revised": "수정 후 수용",
+                     "rejected": "명시 거부", "unknown": "반응 미확인"}[item.get("response", "unknown")]
+            if item.get("disagreement") or item.get("response") == "rejected":
+                state += " · 의견 차이"
+        related = item.get("paths", []) + item.get("decision_ids", [])
+        reflected = {"full": "완전", "partial": "부분", "none": "미반영",
+                     "unknown": "미확인"}[item["reflection"]]
+        rows.append([item["id"], item["summary"], f"가중치 {item['weight']}",
+                     reflected, state, ", ".join(related), ", ".join(item["evidence"])])
+    return rows
+
+
+def detail_sections(snapshot, limits, groups, expanded):
     snapshot_bytes = json.dumps(snapshot, sort_keys=True, ensure_ascii=True).encode()
     digest = hashlib.sha256(snapshot_bytes).hexdigest()
-    sections = ["# Handprint 작업 점유율", "", *[f"- {line}" for line in lines],
-                "", "## 분석 범위", "",
+    sections = ["", "## 분석 범위", "",
                 f"- 산식 버전 `{VERSION}`",
                 f"- 범위 `{snapshot['scope']}`",
                 f"- 스냅숏 `{digest}`",
@@ -199,36 +246,45 @@ def report(snapshot, limits, groups, lines):
                 f"- 현재 커밋 {cell(snapshot.get('head') or '없음')}",
                 f"- 조사 파일 {len(snapshot['files'])}개 · 제외 {len(snapshot.get('skipped', {}))}개",
                 *[f"- {cell(item)}" for item in limits]]
-    sections += ["", "| 파일 | 상태 | 이전 경로 | SHA-256 |",
-                 "| --- | --- | --- | --- |"]
-    for path, info in sorted(snapshot["files"].items()):
-        sections.append(f"| {cell(path)} | {cell(info['state'])} | "
-                        f"{cell(info.get('previous_path', ''))} | {cell(info.get('sha256') or '')} |")
+    files = snapshot["files"]
+    by_path = {}
+    for item in groups["decisions"]:
+        for path in item["paths"]:
+            by_path.setdefault(path, set()).add(item["id"])
+    rows = []
+    for path, info in sorted(files.items()):
+        previous = info.get("previous_path", "")
+        ids = by_path.get(path, set()) | by_path.get(previous, set())
+        rows.append([path, info["state"], ", ".join(sorted(ids)), previous,
+                     info.get("sha256") or ""])
     for path, reason in sorted(snapshot.get("skipped", {}).items()):
-        sections.append(f"| {cell(path)} | {cell(reason)} | | |")
+        rows.append([path, reason, "", "", ""])
+    sections += section("파일별 관련 결정", ("파일", "상태", "결정 ID", "이전 경로", "SHA-256"),
+                        rows, expanded)
+    if snapshot["scope"] != "file" and groups["decisions"]:
+        sections += ["", "여러 파일에 연결된 결정은 전체 점수에 한 번 반영합니다."]
     for title, name in (("의사결정", "decisions"), ("사용자 요구", "requirements"),
                         ("AI 제안", "proposals")):
-        sections += ["", f"## {title}", "",
-                     "| ID | 요약 | 영향도 | 반영 | 귀속 또는 상태 | 관련 파일·결정 | 근거 |",
-                     "| --- | --- | ---: | --- | --- | --- | --- |"]
-        for item in sorted(groups[name], key=lambda row: row["id"]):
-            if name == "decisions":
-                share = item["user_fraction"]
-                state = "귀속 미확인" if share is None else f"사용자 {share:.0%} / AI {1-share:.0%}"
-            elif name == "requirements":
-                state = "유효" if item.get("active", True) else "취소·대체"
-            else:
-                state = {"approved": "명시 승인", "apply": "적용 요청", "revised": "수정 후 수용",
-                         "rejected": "명시 거부", "unknown": "반응 미확인"}[item.get("response", "unknown")]
-                if item.get("disagreement") or item.get("response") == "rejected":
-                    state += " · 의견 차이"
-            related = item.get("paths", []) + item.get("decision_ids", [])
-            reflected = {"full": "완전", "partial": "부분", "none": "미반영",
-                         "unknown": "미확인"}[item["reflection"]]
-            values = [item["id"], item["summary"], item["weight"], reflected,
-                      state, ", ".join(related), ", ".join(item["evidence"])]
-            sections.append("| " + " | ".join(map(cell, values)) + " |")
-    return "\n".join(sections) + "\n"
+        headers = ("ID", "요약", "영향도", "반영", "귀속 또는 상태", "관련 파일·결정", "근거")
+        sections += section(title, headers, decision_rows(groups[name], name), expanded)
+    return sections
+
+
+def render(snapshot, limits, groups, user_pct, lines, mode, output_format):
+    expanded = output_format == "detailed"
+    if mode == "simple":
+        user = percentage(user_pct) if user_pct is not None else "산정 보류"
+        ai = percentage(1000 - user_pct) if user_pct is not None else "산정 보류"
+        separator = "\n" if expanded else " · "
+        return f"사용자 {user}{separator}AI {ai}\n"
+
+    if expanded:
+        rendered = ["# Handprint 작업 점유율", "", *[f"- {line}" for line in lines]]
+    else:
+        rendered = list(lines)
+    if mode == "detail":
+        rendered += detail_sections(snapshot, limits, groups, expanded)
+    return "\n".join(rendered) + "\n"
 
 
 def save_report(path, content):
@@ -243,13 +299,21 @@ def save_report(path, content):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--md", help="create a new Markdown report at this path")
+    parser.add_argument("--mode", choices=("simple", "evidence", "detail"),
+                        help="content to include in the output")
+    parser.add_argument("--format", choices=("compact", "detailed"),
+                        help="presentation of the selected output")
     args = parser.parse_args()
     try:
         snapshot, limits, groups = read_analysis(json.load(sys.stdin))
-        lines = tally(snapshot, limits, groups)
+        user_pct, lines = tally(snapshot, limits, groups)
         if args.md:
-            save_report(args.md, report(snapshot, limits, groups, lines))
-        print("\n".join(lines))
+            markdown = render(snapshot, limits, groups, user_pct, lines,
+                              args.mode or "detail", args.format or "detailed")
+            save_report(args.md, markdown)
+        summary = render(snapshot, limits, groups, user_pct, lines,
+                         args.mode or "evidence", args.format or "compact")
+        print(summary, end="")
     except (ValueError, OSError) as error:
         print(f"handprint: {error}", file=sys.stderr)
         return 2
