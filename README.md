@@ -53,12 +53,12 @@ Quote file names that contain spaces. When `file` or `files` is used without pat
 | Argument | What it does | Default |
 | --- | --- | --- |
 | `project`, `file [path]`, `files [paths...]` | Choose the current project, one file, or multiple files | `project` |
-| `--mode [simple\|evidence\|detail]` | Print two shares, the evidence summary, or decision-level evidence | `simple` |
-| `--format [compact\|detailed]` | Use concise lines or a structured layout | `compact` |
+| `--mode` | Choose `simple`, `evidence`, or `detail`. | `simple` |
+| `--format` | Choose `compact` for concise lines or `detailed` for a structured layout. | `compact` |
 | `--md [path]` | Save the result to a new Markdown report | Chat only. Bare `--md` writes `handprint.md`. |
-| `--position [top\|bottom]` | Place the calculations before or after the supporting material in the Markdown report | `top` |
+| `--position` | Choose `top` or `bottom` for the calculation block in the Markdown report. | `top` |
 | `--base [git-ref]` | Analyze net changes from a Git commit or ref | Current project state. Bare `--base` uses `HEAD`. |
-| `--transcript <path>` | Add an exported conversation or session log. Repeat for multiple files. | Local project history and the current conversation |
+| `--transcript <path>` | Add an exported conversation or session log. Repeat for multiple files. | No exported transcript |
 | `--evidence [path.ndjson]` | Import previous-session evidence. Repeat to import multiple files. | No imported evidence |
 
 The output mode and format apply to chat and Markdown. Position applies to the Markdown report only. In simple mode, the report contains just the two shares, so both positions display the same content. An existing report is preserved.
@@ -68,13 +68,13 @@ The output mode and format apply to chat and Markdown. Position applies to the M
 Every run checks the current conversation and discovers retained, readable sessions for the project. Handprint reads matching Codex CLI, Claude Code, and Gemini CLI sessions in batches. For a file or file list, it links decisions from those sessions to the selected files, even when an earlier conversation used a different filename or discussed the behavior without naming the file. The agent interprets the conversation and verifies the final artifacts. Python reads the supported logs, filters the selected scope, and computes the score from the agent's findings.
 
 1. Run Handprint in the project workspace. On a local agent, allow read access to the relevant session directory if the host asks. No administrator or write access to the session store is needed. See the [session locations and lookup rules](skills/handprint/references/session-history.md).
-2. If the agent cannot access session history directly, export the relevant sessions from their host or copy the applicable project logs into a location the agent can read. Give each file to Handprint with `--transcript`; for a curated record, use `--evidence`. For example:
+2. If the agent cannot access session history directly, export the relevant sessions from their host or copy the applicable project logs into a location the agent can read. Pass each export with `--transcript`. Use `--evidence` for a curated record.
 
    ```text
    $handprint file src/PaymentService.java --transcript history/session.jsonl --mode detail
    ```
 
-3. Use `--mode evidence` or `--mode detail` to see the calculation or access limits reported. Cloud, remote, expired, and deleted records can be unavailable in a local workspace. If Python cannot run, the agent uses available history and the same rubric to calculate from verified evidence.
+3. Use `--mode evidence` for a summary of the results or `--mode detail` for the decision-level evidence and any recorded access limits. Cloud, remote, expired, and deleted records can be unavailable in a local workspace. If Python cannot run, the agent uses available history and the same rubric to calculate from verified evidence.
 
 ## Scoring specification
 
